@@ -125,11 +125,11 @@ private enum InvictaVisualScreen {
     case gift(InvictaVisualGift)
 }
 
-func invictaSettingsController(context: AccountContext) -> ViewController {
-    return invictaVisualController(context: context, store: InvictaVisualStore.forAccount(context), screen: .menu)
+func invictaSettingsController(context: AccountContext, openSendGift: @escaping () -> Void) -> ViewController {
+    return invictaVisualController(context: context, store: InvictaVisualStore.forAccount(context), screen: .menu, openSendGift: openSendGift)
 }
 
-private func invictaVisualController(context: AccountContext, store: InvictaVisualStore, screen: InvictaVisualScreen) -> ViewController {
+private func invictaVisualController(context: AccountContext, store: InvictaVisualStore, screen: InvictaVisualScreen, openSendGift: @escaping () -> Void) -> ViewController {
     weak var controller: ItemListController?
     var cloudLoading = false
     var draft = InvictaVisualGift()
@@ -145,13 +145,13 @@ private func invictaVisualController(context: AccountContext, store: InvictaVisu
             }
             switch screen {
             case .menu:
-                controller.push(invictaVisualController(context: context, store: store, screen: .visual))
+                controller.push(invictaVisualController(context: context, store: store, screen: .visual, openSendGift: openSendGift))
             case .preview:
                 break
             case .visual:
                 switch id {
                 case "preview":
-                    controller.push(invictaVisualController(context: context, store: store, screen: .preview))
+                    controller.push(invictaVisualController(context: context, store: store, screen: .preview, openSendGift: openSendGift))
                 case "telegramOwnedGifts":
                     let accountPeer = context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId))
                     let _ = (accountPeer |> take(1) |> deliverOnMainQueue).startStandalone(next: { [weak controller] peer in
@@ -168,17 +168,9 @@ private func invictaVisualController(context: AccountContext, store: InvictaVisu
                         }
                     })
                 case "telegramSendGift":
-                    let _ = (context.account.stateManager.contactBirthdays
-                    |> take(1)
-                    |> deliverOnMainQueue).startStandalone(next: { [weak controller] birthdays in
-                        guard let controller, controller.navigationController?.topViewController === controller else {
-                            return
-                        }
-                        let gifts = context.sharedContext.makePremiumGiftController(context: context, source: .settings(birthdays), completion: nil)
-                        controller.push(gifts)
-                    })
+                    openSendGift()
                 case "newGift":
-                    controller.push(invictaVisualController(context: context, store: store, screen: .gift(InvictaVisualGift())))
+                    controller.push(invictaVisualController(context: context, store: store, screen: .gift(InvictaVisualGift()), openSendGift: openSendGift))
                 case "backup":
                     store.update { $0.backup = $0.profile }
                 case "restore":
@@ -230,7 +222,7 @@ private func invictaVisualController(context: AccountContext, store: InvictaVisu
                         return
                     }
                     if let gift = store.document.profile.gifts.first(where: { $0.id == giftId }) {
-                        controller.push(invictaVisualController(context: context, store: store, screen: .gift(gift)))
+                        controller.push(invictaVisualController(context: context, store: store, screen: .gift(gift), openSendGift: openSendGift))
                     }
                 }
             case .gift:

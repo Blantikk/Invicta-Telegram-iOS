@@ -291,7 +291,9 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
     }))
     
     items[.invicta]!.append(PeerInfoScreenDisclosureItem(id: 0, text: "Invicta", icon: PresentationResourcesSettings.appearance, action: {
-        interaction.getController()?.push(invictaSettingsController(context: context))
+        interaction.getController()?.push(invictaSettingsController(context: context, openSendGift: {
+            interaction.openSettings(.premiumGift)
+        }))
     }))
 
     let premiumConfiguration = PremiumConfiguration.with(appConfiguration: context.currentAppConfiguration.with { $0 })
