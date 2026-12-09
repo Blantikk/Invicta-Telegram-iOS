@@ -157,6 +157,26 @@ private func invictaVisualController(context: AccountContext, store: InvictaVisu
                     store.update { $0.backup = $0.profile }
                 case "restore":
                     store.update { $0.restoreBackup() }
+                case "importAndroidProfile":
+                    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+                    guard let text = UIPasteboard.general.string, let source = InvictaAndroidProfile.parse(text) else {
+                        controller.present(textAlertController(context: context, title: "Не удалось прочитать профиль", text: "Скопируй содержимое файла .profile из ChimeraNFT и попробуй снова.", actions: [
+                            TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})
+                        ]), in: .window(.root))
+                        return
+                    }
+                    controller.present(textAlertController(context: context, title: "Импортировать профиль ChimeraNFT?", text: "Поддерживаемые разделы заменят текущие данные. Текущий профиль будет сохранён в резервную копию.", actions: [
+                        TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}),
+                        TextAlertAction(type: .defaultAction, title: "Импортировать", action: {
+                            store.update { document in
+                                let previousProfile = document.profile
+                                source.apply(to: &document.profile)
+                                if document.profile != previousProfile {
+                                    document.backup = previousProfile
+                                }
+                            }
+                        })
+                    ]), in: .window(.root))
                 default:
                     guard let giftId = UUID(uuidString: id) else {
                         return
@@ -281,6 +301,7 @@ private func invictaVisualEntries(screen: InvictaVisualScreen, document: Invicta
         rows.add("stars", 3, .input("Stars", profile.stars, .number, 12))
         rows.add("gram", 3, .input("GRAM", profile.gram, .decimal, 18))
         rows.add("backupHeader", 4, .header("Резервная копия"))
+        rows.add("importAndroidProfile", 4, .action("Вставить .profile из ChimeraNFT", destructive: false, enabled: true))
         rows.add("backup", 4, .action(document.backup == nil ? "Сохранить копию" : "Обновить копию", destructive: false, enabled: document.backup != profile))
         rows.add("restore", 4, .action("Восстановить копию", destructive: false, enabled: document.backup != nil && document.backup != profile))
         if document.backup != nil {
