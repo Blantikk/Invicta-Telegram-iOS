@@ -1,0 +1,60 @@
+name: Invicta iOS simulator
+
+on:
+  push:
+    branches: [invicta-chimera-swift]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: invicta-simulator-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Check Xcode and fetch pinned submodules
+        run: |
+          xcodebuild -version
+          test "$(uname -m)" = arm64
+          git submodule init
+          git config submodule.submodules/TgVoipWebrtc/tgcalls.url https://github.com/TelegramMessenger/tgcalls.git
+          git submodule update --init --recursive --jobs 6 --depth 1
+
+      - name: Build Invicta for the simulator
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          config = json.loads(Path('build-system/template_minimal_development_configuration.json').read_text())
+          config.update(bundle_id='org.invictagram.simulator', api_id='1', api_hash='00000000000000000000000000000000', team_id='0000000000')
+          Path('build-system/invicta-simulator.json').write_text(json.dumps(config))
+          PY
+          python3 -u build-system/Make/Make.py --overrideXcodeVersion \
+            --bazelArguments='--//Telegram:disableExtensions --//Telegram:disableProvisioningProfiles' \
+            build --configurationPath=build-system/invicta-simulator.json \
+            --xcodeManagedCodesigning --buildNumber="$GITHUB_RUN_NUMBER" --configuration=debug_sim_arm64
+
+      - name: Verify the simulator app archive
+        run: |
+          test -s bazel-bin/Telegram/Telegram.ipa
+          verification_dir="$(mktemp -d)"
+          unzip -q bazel-bin/Telegram/Telegram.ipa -d "$verification_dir"
+          test -x "$verification_dir"/Payload/Telegram.app/Telegram
+          xcrun vtool -show-build "$verification_dir"/Payload/Telegram.app/Telegram | tee "$verification_dir"/platform.txt
+          grep -q IOSSIMULATOR "$verification_dir"/platform.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Invicta-iOS-Simulator
+          path: bazel-bin/Telegram/Telegram.ipa
+          if-no-files-found: error
+          retention-days: 7
