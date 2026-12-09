@@ -152,6 +152,31 @@ private func invictaVisualController(context: AccountContext, store: InvictaVisu
                 switch id {
                 case "preview":
                     controller.push(invictaVisualController(context: context, store: store, screen: .preview))
+                case "telegramOwnedGifts":
+                    let accountPeer = context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId))
+                    let _ = (accountPeer |> take(1) |> deliverOnMainQueue).startStandalone(next: { [weak controller] peer in
+                        guard let peer else {
+                            return
+                        }
+                        Task { @MainActor [weak controller] in
+                            guard let controller, controller.navigationController?.topViewController === controller else {
+                                return
+                            }
+                            context.sharedContext.pushPeerInfoController(context: context, peer: peer, mode: .myProfileGifts, source: controller, push: { [weak controller] giftProfile in
+                                controller?.push(giftProfile)
+                            })
+                        }
+                    })
+                case "telegramSendGift":
+                    let _ = (context.account.stateManager.contactBirthdays
+                    |> take(1)
+                    |> deliverOnMainQueue).startStandalone(next: { [weak controller] birthdays in
+                        guard let controller, controller.navigationController?.topViewController === controller else {
+                            return
+                        }
+                        let gifts = context.sharedContext.makePremiumGiftController(context: context, source: .settings(birthdays), completion: nil)
+                        controller.push(gifts)
+                    })
                 case "newGift":
                     controller.push(invictaVisualController(context: context, store: store, screen: .gift(InvictaVisualGift())))
                 case "backup":
@@ -323,13 +348,16 @@ private func invictaVisualEntries(screen: InvictaVisualScreen, document: Invicta
         rows.add("balanceHeader", 3, .header("Баланс для предпросмотра"))
         rows.add("stars", 3, .input("Stars", profile.stars, .number, 12))
         rows.add("gram", 3, .input("GRAM", profile.gram, .decimal, 18))
-        rows.add("backupHeader", 4, .header("Резервная копия"))
-        rows.add("cloudArchive", 4, .action("Загрузить копию с сервера Invicta", destructive: false, enabled: true))
-        rows.add("importAndroidProfile", 4, .action("Вставить .profile из ChimeraNFT", destructive: false, enabled: true))
-        rows.add("backup", 4, .action(document.backup == nil ? "Сохранить копию" : "Обновить копию", destructive: false, enabled: document.backup != profile))
-        rows.add("restore", 4, .action("Восстановить копию", destructive: false, enabled: document.backup != nil && document.backup != profile))
+        rows.add("telegramGiftHeader", 4, .header("Подарки Telegram"))
+        rows.add("telegramOwnedGifts", 4, .disclosure("Мои подарки Telegram", "", navigates: true))
+        rows.add("telegramSendGift", 4, .disclosure("Отправить подарок Telegram", "", navigates: true))
+        rows.add("backupHeader", 5, .header("Резервная копия"))
+        rows.add("cloudArchive", 5, .action("Загрузить копию с сервера Invicta", destructive: false, enabled: true))
+        rows.add("importAndroidProfile", 5, .action("Вставить .profile из ChimeraNFT", destructive: false, enabled: true))
+        rows.add("backup", 5, .action(document.backup == nil ? "Сохранить копию" : "Обновить копию", destructive: false, enabled: document.backup != profile))
+        rows.add("restore", 5, .action("Восстановить копию", destructive: false, enabled: document.backup != nil && document.backup != profile))
         if document.backup != nil {
-            rows.add("backupNote", 4, .note("При восстановлении текущий профиль сохраняется в копии."))
+            rows.add("backupNote", 5, .note("При восстановлении текущий профиль сохраняется в копии."))
         }
     case .preview:
         title = "Предпросмотр профиля"
