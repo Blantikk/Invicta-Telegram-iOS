@@ -1,0 +1,23 @@
+name: Invicta Swift checks
+
+on:
+  push:
+    branches: [invicta-chimera-swift]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  visual-model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          sources=submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources
+          swiftc -parse "$sources"/Invicta*.swift "$sources"/PeerInfoProfileItems.swift "$sources"/PeerInfoScreen.swift
+          swiftc "$sources"/InvictaVisualProfile.swift "$sources"/InvictaAndroidProfile.swift Tests/InvictaVisual/ImportChecks.swift -o "$RUNNER_TEMP/invicta-visual-checks"
+          "$RUNNER_TEMP/invicta-visual-checks"

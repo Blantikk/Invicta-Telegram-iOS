@@ -263,6 +263,9 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
     let isSettings: Bool
     let isMyProfile: Bool
     let isMediaOnly: Bool
+    private var invictaVisualStore: InvictaVisualStore?
+    private var invictaVisualDisposable: Disposable?
+    private var invictaVisualProfile: InvictaVisualProfile?
     var initialExpandPanes: Bool
     
     private(set) var presentationData: PresentationData
@@ -2741,6 +2744,21 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                 }
             })
         }
+
+        if self.isMyProfile && !self.isSettings && self.peerId == self.context.account.peerId {
+            let store = InvictaVisualStore.forAccount(self.context)
+            self.invictaVisualStore = store
+            self.invictaVisualDisposable = (store.updates.get()
+            |> map { $0.profile }
+            |> distinctUntilChanged
+            |> deliverOnMainQueue).startStrict(next: { [weak self] profile in
+                guard let self else {
+                    return
+                }
+                self.invictaVisualProfile = profile
+                self.requestLayout()
+            })
+        }
     }
     
     /// The navigation bar, then the header (avatar, name, status), then the rows. The header's frame starts where the
@@ -2762,6 +2780,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
     }
     
     deinit {
+        self.invictaVisualDisposable?.dispose()
         self.dataDisposable?.dispose()
         self.walletStickersPreloadDisposable.dispose()
         self.hiddenMediaDisposable?.dispose()
@@ -5761,7 +5780,9 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
             insets.left += sideInsets.sectionLeft
             insets.right += sideInsets.sectionRight
             
-            let items = self.isSettings ? settingsItems(data: self.data, context: self.context, presentationData: self.presentationData, interaction: self.interaction, isExpanded: self.headerNode.isAvatarExpanded) : infoItems(data: self.data, context: self.context, presentationData: self.presentationData, interaction: self.interaction, reactionSourceMessageId: self.reactionSourceMessageId, canDeleteReaction: self.canDeleteReaction, callMessages: self.callMessages, chatLocation: self.chatLocation, isOpenedFromChat: self.isOpenedFromChat, isMyProfile: self.isMyProfile)
+            let items = self.isSettings ? settingsItems(data: self.data, context: self.context, presentationData: self.presentationData, interaction: self.interaction, isExpanded: self.headerNode.isAvatarExpanded) : infoItems(data: self.data, context: self.context, presentationData: self.presentationData, interaction: self.interaction, reactionSourceMessageId: self.reactionSourceMessageId, canDeleteReaction: self.canDeleteReaction, callMessages: self.callMessages, chatLocation: self.chatLocation, isOpenedFromChat: self.isOpenedFromChat, isMyProfile: self.isMyProfile, invictaVisualProfile: self.invictaVisualProfile, openInvictaGift: { [weak self] url in
+                self?.openUrl(url: url, concealed: false, external: false)
+            })
             
             contentHeight += headerHeight
             if !((self.isSettings || self.isMyProfile) && self.state.isEditing) {
