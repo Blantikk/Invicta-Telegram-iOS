@@ -131,6 +131,7 @@ func invictaSettingsController(context: AccountContext) -> ViewController {
 
 private func invictaVisualController(context: AccountContext, store: InvictaVisualStore, screen: InvictaVisualScreen) -> ViewController {
     weak var controller: ItemListController?
+    var cloudLoading = false
     var draft = InvictaVisualGift()
     if case let .gift(gift) = screen {
         draft = gift
@@ -165,18 +166,40 @@ private func invictaVisualController(context: AccountContext, store: InvictaVisu
                         ]), in: .window(.root))
                         return
                     }
-                    controller.present(textAlertController(context: context, title: "Импортировать профиль ChimeraNFT?", text: "Поддерживаемые разделы заменят текущие данные. Текущий профиль будет сохранён в резервную копию.", actions: [
-                        TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}),
-                        TextAlertAction(type: .defaultAction, title: "Импортировать", action: {
-                            store.update { document in
-                                let previousProfile = document.profile
-                                source.apply(to: &document.profile)
-                                if document.profile != previousProfile {
-                                    document.backup = previousProfile
-                                }
+                    invictaConfirmProfileImport(source, context: context, store: store, controller: controller)
+                case "cloudArchive":
+                    guard !cloudLoading else {
+                        return
+                    }
+                    cloudLoading = true
+                    Task { @MainActor [weak controller] in
+                        defer { cloudLoading = false }
+                        do {
+                            let source = try await InvictaCloudArchive.fetch(context: context)
+                            if let controller, controller.navigationController?.topViewController === controller {
+                                invictaConfirmProfileImport(source, context: context, store: store, controller: controller)
                             }
-                        })
-                    ]), in: .window(.root))
+                        } catch {
+                            guard let controller, controller.navigationController?.topViewController === controller else {
+                                return
+                            }
+                            let message: String
+                            switch error {
+                            case InvictaCloudArchiveError.noArchive:
+                                message = "В этом аккаунте пока нет серверной копии."
+                            case InvictaCloudArchiveError.authorisation:
+                                message = "Сервер не подтвердил авторизацию через бота InvictaGram."
+                            case InvictaCloudArchiveError.invalidArchive:
+                                message = "В серверной копии нет поддерживаемого профиля."
+                            default:
+                                message = "Маршрут архива сейчас недоступен."
+                            }
+                            let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+                            controller.present(textAlertController(context: context, title: "Копия с сервера Invicta", text: message, actions: [
+                                TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})
+                            ]), in: .window(.root))
+                        }
+                    }
                 default:
                     guard let giftId = UUID(uuidString: id) else {
                         return
@@ -301,6 +324,7 @@ private func invictaVisualEntries(screen: InvictaVisualScreen, document: Invicta
         rows.add("stars", 3, .input("Stars", profile.stars, .number, 12))
         rows.add("gram", 3, .input("GRAM", profile.gram, .decimal, 18))
         rows.add("backupHeader", 4, .header("Резервная копия"))
+        rows.add("cloudArchive", 4, .action("Загрузить копию с сервера Invicta", destructive: false, enabled: true))
         rows.add("importAndroidProfile", 4, .action("Вставить .profile из ChimeraNFT", destructive: false, enabled: true))
         rows.add("backup", 4, .action(document.backup == nil ? "Сохранить копию" : "Обновить копию", destructive: false, enabled: document.backup != profile))
         rows.add("restore", 4, .action("Восстановить копию", destructive: false, enabled: document.backup != nil && document.backup != profile))
@@ -348,4 +372,20 @@ private func invictaVisualEntries(screen: InvictaVisualScreen, document: Invicta
         }
     }
     return (title, rows.entries)
+}
+
+private func invictaConfirmProfileImport(_ source: InvictaAndroidProfile, context: AccountContext, store: InvictaVisualStore, controller: ItemListController) {
+    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+    controller.present(textAlertController(context: context, title: "Импортировать профиль ChimeraNFT?", text: "Поддерживаемые разделы заменят текущие данные. Текущий профиль будет сохранён в резервную копию.", actions: [
+        TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}),
+        TextAlertAction(type: .defaultAction, title: "Импортировать", action: {
+            store.update { document in
+                let previousProfile = document.profile
+                source.apply(to: &document.profile)
+                if document.profile != previousProfile {
+                    document.backup = previousProfile
+                }
+            }
+        })
+    ]), in: .window(.root))
 }
