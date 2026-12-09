@@ -26,6 +26,7 @@ enum SettingsSection: Int, CaseIterable {
     case apps
     case shortcuts
     case advanced
+    case invicta
     case payment
     case extra
     case support
@@ -289,6 +290,10 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
         interaction.openSettings(.language)
     }))
     
+    items[.invicta]!.append(PeerInfoScreenDisclosureItem(id: 0, text: "Invicta", icon: PresentationResourcesSettings.appearance, action: {
+        interaction.getController()?.push(invictaSettingsController(context: context))
+    }))
+
     let premiumConfiguration = PremiumConfiguration.with(appConfiguration: context.currentAppConfiguration.with { $0 })
     let isPremiumDisabled = premiumConfiguration.isPremiumDisabled
     if !isPremiumDisabled || context.isPremium {
