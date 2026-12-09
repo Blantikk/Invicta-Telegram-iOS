@@ -8,13 +8,24 @@ import SwiftSignalKit
 import TelegramCore
 import TelegramPresentationData
 
-private final class InvictaVisualStore {
+final class InvictaVisualStore {
+    private static let stores = NSMapTable<NSString, InvictaVisualStore>.strongToWeakObjects()
+
+    static func forAccount(_ context: AccountContext) -> InvictaVisualStore {
+        let key = "invicta.visual.v1.\(context.account.id.int64)"
+        let cacheKey = key as NSString
+        if let store = self.stores.object(forKey: cacheKey) {
+            return store
+        }
+        let store = InvictaVisualStore(key: key)
+        self.stores.setObject(store, forKey: cacheKey)
+        return store
+    }
     private let key: String
     private(set) var document: InvictaVisualDocument
     let updates: ValuePromise<InvictaVisualDocument>
 
-    init(context: AccountContext) {
-        let key = "invicta.visual.v1.\(context.account.id.int64)"
+    private init(key: String) {
         self.key = key
         let saved = UserDefaults.standard.data(forKey: key)
         let document = saved.flatMap { try? JSONDecoder().decode(InvictaVisualDocument.self, from: $0) } ?? InvictaVisualDocument()
@@ -115,7 +126,7 @@ private enum InvictaVisualScreen {
 }
 
 func invictaSettingsController(context: AccountContext) -> ViewController {
-    return invictaVisualController(context: context, store: InvictaVisualStore(context: context), screen: .menu)
+    return invictaVisualController(context: context, store: InvictaVisualStore.forAccount(context), screen: .menu)
 }
 
 private func invictaVisualController(context: AccountContext, store: InvictaVisualStore, screen: InvictaVisualScreen) -> ViewController {
@@ -196,6 +207,7 @@ private func invictaVisualController(context: AccountContext, store: InvictaVisu
                 case "giftModel": draft.model = text
                 case "giftBackdrop": draft.backdrop = text
                 case "giftSymbol": draft.symbol = text
+                case "giftSlug": draft.publicGiftSlug = text
                 default: return
                 }
                 giftDraft.set(draft)
@@ -214,8 +226,13 @@ private func invictaVisualController(context: AccountContext, store: InvictaVisu
             }
         },
         toggle: { id, value in
-            if id == "premium" {
+            switch id {
+            case "premium":
                 store.update { $0.profile.premiumBadge = value }
+            case "showInMyProfile":
+                store.update { $0.profile.showInMyProfile = value }
+            default:
+                break
             }
         }
     )
@@ -246,7 +263,8 @@ private func invictaVisualEntries(screen: InvictaVisualScreen, document: Invicta
     case .visual:
         title = "Визуал"
         rows.add("preview", 0, .disclosure("Предпросмотр профиля", "", navigates: true))
-        rows.add("localNote", 0, .note("Изменения видны в предпросмотре Invicta и хранятся на этом устройстве."))
+        rows.add("showInMyProfile", 0, .toggle("Показывать в моём профиле", profile.showInMyProfile == true))
+        rows.add("localNote", 0, .note("Оформление Invicta хранится на этом устройстве. Включи показ, чтобы увидеть его в своём профиле."))
         rows.add("profileHeader", 1, .header("NFT-профиль"))
         rows.add("username", 1, .input("Имя пользователя", profile.username, .username, 32))
         rows.add("number", 1, .input("Номер профиля", profile.number, freeText, 24))
@@ -279,13 +297,10 @@ private func invictaVisualEntries(screen: InvictaVisualScreen, document: Invicta
             rows.add("premium", 1, .disclosure("Значок", "★ Premium", navigates: false))
         }
         rows.add("giftsHeader", 2, .header("Подарки"))
-        let featured = profile.gifts.first(where: { $0.id == profile.featuredGift })
-        let gifts = (featured.map { [$0] } ?? []) + profile.gifts.filter { $0.id != profile.featuredGift }
-        for gift in gifts {
-            let attributes = [gift.model, gift.backdrop, gift.symbol].filter { !$0.isEmpty }.joined(separator: " · ")
-            rows.add(gift.id.uuidString, 2, .disclosure(gift.displayName, attributes, navigates: false))
+        for gift in profile.orderedGifts {
+            rows.add(gift.id.uuidString, 2, .disclosure(gift.displayName, gift.attributes, navigates: false))
         }
-        if gifts.isEmpty {
+        if profile.gifts.isEmpty {
             rows.add("noGifts", 2, .note("Коллекционных подарков пока нет."))
         }
         rows.add("balanceHeader", 3, .header("Демонстрационный баланс"))
@@ -298,8 +313,14 @@ private func invictaVisualEntries(screen: InvictaVisualScreen, document: Invicta
         rows.add("giftModel", 0, .input("Модель", draft.model, freeText, 64))
         rows.add("giftBackdrop", 0, .input("Фон", draft.backdrop, freeText, 64))
         rows.add("giftSymbol", 0, .input("Узор", draft.symbol, freeText, 64))
+        rows.add("giftSlug", 0, .input("Ссылка t.me/nft", draft.publicGiftSlug ?? "", freeText, 96))
+        let hasGiftReference = !(draft.publicGiftSlug ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let isGiftReferenceValid = !hasGiftReference || draft.publicGiftURL != nil
+        if !isGiftReferenceValid {
+            rows.add("invalidSlug", 0, .note("Введи ссылку вида https://t.me/nft/PlushPepe-123 или код после /nft/."))
+        }
         let existing = profile.gifts.contains(where: { $0.id == draft.id })
-        rows.add("saveGift", 1, .action("Сохранить", destructive: false, enabled: !draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
+        rows.add("saveGift", 1, .action("Сохранить", destructive: false, enabled: isGiftReferenceValid && !draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
         if existing {
             rows.add("featureGift", 1, .action(profile.featuredGift == draft.id ? "Открепить подарок" : "Закрепить подарок", destructive: false, enabled: true))
             rows.add("deleteGift", 1, .action("Удалить подарок", destructive: true, enabled: true))

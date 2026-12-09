@@ -45,6 +45,7 @@ enum InfoSection: Int, CaseIterable {
     case calls
     case personalChannel
     case peerInfo
+    case invicta
     case agentProviders
     case balances
     case permissions
@@ -65,7 +66,9 @@ func infoItems(
     callMessages: [EngineMessage],
     chatLocation: ChatLocation,
     isOpenedFromChat: Bool,
-    isMyProfile: Bool
+    isMyProfile: Bool,
+    invictaVisualProfile: InvictaVisualProfile?,
+    openInvictaGift: @escaping (String) -> Void
 ) -> [(AnyHashable, [PeerInfoScreenItem])] {
     guard let data = data else {
         return []
@@ -975,6 +978,31 @@ func infoItems(
         }
     }
     
+    if isMyProfile, let visual = invictaVisualProfile, visual.showInMyProfile == true {
+        var showcase: [PeerInfoScreenItem] = []
+        let values = [
+            ("Имя пользователя", visual.username.isEmpty ? "" : "@\(visual.username)"),
+            ("Коллекционный номер", visual.number),
+            ("Рейтинг", visual.rating),
+            ("Закреплённый канал", visual.channel),
+            ("Значок", visual.premiumBadge ? "★ Premium" : "")
+        ]
+        for (index, value) in values.enumerated() where !value.1.isEmpty {
+            showcase.append(PeerInfoScreenDisclosureItem(id: index, label: .text(value.1), text: value.0, hasArrow: false, action: nil))
+        }
+        for gift in visual.orderedGifts {
+            let label = gift.id == visual.featuredGift ? "Закреплён" : gift.attributes
+            let action: (() -> Void)? = gift.publicGiftURL.map { url in
+                return { openInvictaGift(url) }
+            }
+            showcase.append(PeerInfoScreenDisclosureItem(id: gift.id, label: .text(label), text: gift.displayName, icon: PresentationResourcesSettings.premiumGift, hasArrow: action != nil, action: action))
+        }
+        if !showcase.isEmpty {
+            showcase.insert(PeerInfoScreenCommentItem(id: "invictaTitle", text: "Invicta · локальное оформление"), at: 0)
+            items[.invicta] = showcase
+        }
+    }
+
     var result: [(AnyHashable, [PeerInfoScreenItem])] = []
     for section in InfoSection.allCases {
         if let sectionItems = items[section], !sectionItems.isEmpty {
